@@ -344,22 +344,32 @@ p{font-size:13px;color:#475569;line-height:1.5}
         saveSession({ ...s, accountId: this.selectedAccountId, tasks: [] });
       },
 
+      // Shared by refreshNow() (manual) and ensureFreshAccessToken() (silent):
+      // does the actual refresh_token grant call and persists the result.
+      async performTokenRefresh(refresh_token) {
+        const token = await refreshAccessToken(refresh_token);
+        const expires_at = Date.now() + (token.expires_in || 0) * 1000;
+        const s = loadSession();
+        const updated = {
+          ...s,
+          access_token: token.access_token,
+          // DocuSign rotates refresh tokens on each use -- fall back to the
+          // old one only if a new one wasn't issued.
+          refresh_token: token.refresh_token || refresh_token,
+          expires_at,
+        };
+        saveSession(updated);
+        this.updateExpiresIn();
+        this.needsReauth = false;
+        return updated;
+      },
+
       async refreshNow() {
         try {
           const s = loadSession();
           if (!s || !s.refresh_token) throw new Error('No session or refresh token');
           this.loading = true;
-          const token = await refreshAccessToken(s.refresh_token);
-          const expires_at = Date.now() + (token.expires_in || 0) * 1000;
-          const updated = {
-            ...s,
-            access_token: token.access_token,
-            refresh_token: token.refresh_token || s.refresh_token,
-            expires_at,
-          };
-          saveSession(updated);
-          this.updateExpiresIn();
-          this.needsReauth = false;
+          await this.performTokenRefresh(s.refresh_token);
         } catch (e) {
           this.error = e.message || String(e);
           this.needsReauth = true;
@@ -369,12 +379,35 @@ p{font-size:13px;color:#475569;line-height:1.5}
         }
       },
 
-      async fetchWithAuth(url, options = {}) {
+      // Silently renews the access token in the background whenever it's
+      // close to expiring, so the demo never needs a manual "Refresh now"
+      // click or a fresh login just to keep working during normal use.
+      // Called both proactively (a timer, see mounted()) and lazily right
+      // before every API call (fetchWithAuth) as a belt-and-suspenders check.
+      async ensureFreshAccessToken() {
+        const REFRESH_THRESHOLD_MS = 5 * 60 * 1000; // renew with 5min left
         const s = loadSession();
         if (!s) throw new Error('Not authenticated');
-        if (s.expires_at && Date.now() >= s.expires_at) {
-          throw new Error('Access token expired. Click "Refresh now".');
+        if (s.expires_at && (s.expires_at - Date.now()) > REFRESH_THRESHOLD_MS) {
+          return s;
         }
+        if (!s.refresh_token) {
+          this.needsReauth = true;
+          throw new Error('Session expired. Please log in again.');
+        }
+        try {
+          return await this.performTokenRefresh(s.refresh_token);
+        } catch (e) {
+          // The refresh_token itself is only good for so long (DocuSign:
+          // ~30 days) -- once that's gone there's no way back without an
+          // interactive login.
+          this.needsReauth = true;
+          throw new Error('Your session could not be renewed automatically. Please log in again.');
+        }
+      },
+
+      async fetchWithAuth(url, options = {}) {
+        const s = await this.ensureFreshAccessToken();
         const headers = { ...(options.headers || {}), Authorization: `Bearer ${s.access_token}` };
         return fetch(proxyUrl(url), { ...options, headers });
       },
@@ -1048,7 +1081,11 @@ p{font-size:13px;color:#475569;line-height:1.5}
     async mounted() {
       await this.handleAuthRedirectIfPresent();
       await this.initFromStorage();
-      this._expiryTimer = setInterval(() => this.updateExpiresIn(), 60_000);
+      if (this.isAuthenticated) this.ensureFreshAccessToken().catch(() => {});
+      this._expiryTimer = setInterval(() => {
+        this.updateExpiresIn();
+        if (this.isAuthenticated) this.ensureFreshAccessToken().catch(() => {});
+      }, 60_000);
       this._statusPollTimer = setInterval(() => this.pollTaskStatuses(), 10_000);
       this.pollTaskStatuses();
       this._visibilityHandler = () => {
