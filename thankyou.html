@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Thank You</title>
+  <link rel="icon" href="./favicon.ico" sizes="any" />
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-50 text-gray-900">
+  <main class="min-h-screen flex items-center justify-center p-6">
+    <div class="bg-white border rounded-lg shadow-sm max-w-md w-full p-6 text-center">
+      <h1 class="text-2xl font-semibold">Thank you!</h1>
+      <p class="mt-2 text-gray-600">Your signing session has completed.</p>
+      <p id="countdown" class="mt-4 text-sm text-gray-500">Closing this tab in 5 seconds</p>
+      <div class="mt-6">
+        <a href="./index.html" class="text-indigo-600 hover:underline">Return to the portal</a>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    (function() {
+      const STORAGE_KEY = 'gravity_demo_session_v1';
+      const params = new URLSearchParams(window.location.search);
+      const envelopeId = params.get('envelopeId');
+      const embedded = window.self !== window.top;
+
+      // Best-effort: mark the task completed in storage instead of removing
+      // it, so it keeps showing up (as "Completed") in both the Employee
+      // View and the Customer Portal. The portal also polls envelope status
+      // directly, so this just makes the completed state appear instantly
+      // instead of waiting for the next poll.
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        const session = raw ? JSON.parse(raw) : null;
+        if (session && Array.isArray(session.tasks) && envelopeId) {
+          session.tasks = session.tasks.map(t => (t && t.id === envelopeId) ? { ...t, status: 'completed' } : t);
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
+        }
+      } catch (_) {}
+
+      const countdownEl = document.getElementById('countdown');
+      if (embedded) {
+        // Loaded inside the Customer Portal's embedded signing iframe --
+        // there's no tab to close. Just leave the confirmation showing.
+        if (countdownEl) countdownEl.textContent = 'You can close this section and return to the portal.';
+        return;
+      }
+
+      // Loaded as a top-level tab (e.g. opened via "Complete Now" in the
+      // Employee View) -- count down and close it like before.
+      let s = 5;
+      const update = () => {
+        if (countdownEl) countdownEl.textContent = `Closing this tab in ${s} ${s === 1 ? 'second' : 'seconds'}`;
+      };
+      update();
+      const timer = setInterval(() => {
+        s -= 1;
+        if (s <= 0) {
+          clearInterval(timer);
+          window.close();
+        } else {
+          update();
+        }
+      }, 1000);
+    })();
+  </script>
+</body>
+</html>

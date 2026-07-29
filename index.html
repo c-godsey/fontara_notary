@@ -1,0 +1,610 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Docusign API Demo</title>
+  <link rel="icon" href="./favicon.ico" sizes="any" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Rethink+Sans:ital,wght@0,400..800;1,400..800&family=Fraunces:ital,wght@0,500;0,600;1,500&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    // Fontara brand palette
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Rethink Sans', 'ui-sans-serif', 'system-ui', '-apple-system', 'sans-serif'],
+            serif: ['Fraunces', 'ui-serif', 'Georgia', 'serif'],
+          },
+          colors: {
+            brand: {
+              DEFAULT: '#5230A2',
+              dark: '#200A52',
+              light: '#F9F8FB',
+            },
+            mint: '#44E0B7',
+          },
+        },
+      },
+    };
+  </script>
+  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+  <style>
+    body { font-family: 'Rethink Sans', ui-sans-serif, system-ui, -apple-system, sans-serif; }
+    ::selection { background-color: #44E0B7; color: #200A52; }
+  </style>
+</head>
+
+<body class="bg-brand-light text-slate-900 antialiased">
+  <!-- Lives outside Vue's render tree on purpose: if the app's own render
+       throws, this still shows up instead of a silent blank page. -->
+  <div id="js-error-banner" style="display:none; position:fixed; top:0; left:0; right:0; z-index:9999; background:#fee2e2; color:#991b1b; padding:12px 16px; font:14px/1.4 -apple-system,sans-serif; border-bottom:1px solid #fecaca; cursor:pointer;"></div>
+  <div id="app" class="min-h-screen flex flex-col">
+
+    <!-- Header -->
+    <header class="sticky top-0 z-20 bg-brand">
+      <div class="max-w-4xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between">
+        <div class="flex items-center gap-2 flex-shrink-0">
+          <svg width="22" height="20" viewBox="0 0 22 20" class="flex-shrink-0">
+            <path d="M1 0H16L10.5 7.2H1V0Z" fill="#44E0B7"/>
+            <path d="M1 9.4H10.2L6.2 20H1V9.4Z" fill="#44E0B7"/>
+          </svg>
+          <span class="font-serif font-semibold text-[19px] tracking-tight text-white lowercase">fontara</span>
+        </div>
+        <span class="text-xs font-semibold px-2.5 py-1 rounded-full bg-white/10 text-white">Demo Environment</span>
+      </div>
+    </header>
+
+    <main class="flex-1 max-w-4xl mx-auto w-full px-4 sm:px-6 py-8">
+      <!-- Alerts / Errors -->
+      <div v-if="error" class="mb-5 flex items-start gap-2.5 p-3.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-100 text-sm">
+        <svg class="w-4.5 h-4.5 flex-shrink-0 mt-0.5" width="18" height="18" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.72-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-.25-5.75a.75.75 0 00-1.5 0v2.5a.75.75 0 001.5 0v-2.5z" clip-rule="evenodd"/></svg>
+        <span>{{ error }}</span>
+      </div>
+
+      <!-- Intro / Login -->
+      <section v-if="!isAuthenticated" class="max-w-md mx-auto mt-10">
+        <div class="bg-white border border-slate-200 rounded-2xl p-8 shadow-sm text-center">
+          <div class="w-12 h-12 rounded-xl bg-brand/10 text-brand flex items-center justify-center mx-auto mb-5">
+            <svg class="w-6 h-6" width="24" height="24" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 1a4.5 4.5 0 00-4.5 4.5V9H5a2 2 0 00-2 2v6a2 2 0 002 2h10a2 2 0 002-2v-6a2 2 0 00-2-2h-.5V5.5A4.5 4.5 0 0010 1zm3 8V5.5a3 3 0 10-6 0V9h6z" clip-rule="evenodd"/></svg>
+          </div>
+          <h2 class="text-lg font-bold tracking-tight">Sign in to Docusign</h2>
+          <p class="text-sm text-slate-500 mt-1.5 mb-6">Login to your demo Docusign account to get started.</p>
+          <button @click="login"
+            class="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-mint text-brand-dark text-sm font-bold rounded-full hover:brightness-95 active:brightness-90 transition-all disabled:opacity-50 shadow-sm"
+            :disabled="loading">
+            <span v-if="!loading">Login with Docusign</span>
+            <span v-else>Redirecting…</span>
+          </button>
+        </div>
+      </section>
+
+      <div v-else class="space-y-6">
+
+        <!-- View toggle: Employee (CRM/API) vs. Customer Portal (signer-facing) -->
+        <div class="inline-flex rounded-xl bg-brand/10 p-1">
+          <button type="button" @click="activeView = 'employee'"
+            class="px-4 py-1.5 text-sm font-semibold rounded-lg transition-all"
+            :class="activeView === 'employee' ? 'bg-white text-brand shadow-sm' : 'text-brand/50 hover:text-brand/80'">
+            Employee View
+          </button>
+          <button type="button" @click="activeView = 'customer'"
+            class="px-4 py-1.5 text-sm font-semibold rounded-lg transition-all"
+            :class="activeView === 'customer' ? 'bg-white text-brand shadow-sm' : 'text-brand/50 hover:text-brand/80'">
+            Customer Portal
+          </button>
+        </div>
+
+        <!-- ============================= -->
+        <!-- Employee / CRM console        -->
+        <!-- ============================= -->
+        <section v-if="activeView === 'employee'" class="space-y-6">
+
+          <!-- Account + User Info -->
+          <div class="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
+            <div class="flex items-start justify-between gap-4">
+              <div>
+                <h2 class="text-lg font-bold tracking-tight mb-1">Create Envelopes</h2>
+                <p class="text-sm text-slate-500">{{ user?.name }} <span class="text-slate-300">·</span> {{ user?.email }}</p>
+              </div>
+              <div class="text-right text-sm flex-shrink-0">
+                <div class="flex items-center justify-end gap-2">
+                  <span v-if="expiresIn" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-white text-xs font-medium"
+                    :class="{ 'bg-brand': !expiresIn.toLowerCase().includes('expired'), 'bg-rose-600': expiresIn.toLowerCase().includes('expired') }">
+                    {{ expiresIn }}
+                  </span>
+                  <button @click="refreshNow" :disabled="loading"
+                    class="text-xs font-medium px-2.5 py-1 bg-slate-100 rounded-lg hover:bg-slate-200 transition-colors disabled:opacity-50">Refresh now</button>
+                  <button v-if="needsReauth" @click="login" :disabled="loading"
+                    class="text-xs font-medium px-2.5 py-1 bg-amber-100 text-amber-800 rounded-lg hover:bg-amber-200 transition-colors disabled:opacity-50">Re-authenticate</button>
+                </div>
+                <button @click="clearSession" class="mt-2 text-xs text-rose-500 hover:text-rose-600 font-medium">Clear stored account</button>
+              </div>
+            </div>
+
+            <div class="mt-5 grid sm:grid-cols-2 gap-4">
+              <div>
+                <label class="block text-xs font-medium text-slate-500 mb-1.5">Select Account</label>
+                <select v-model="selectedAccountId" @change="handleAccountChange"
+                  class="w-full border border-slate-200 rounded-xl px-3 py-2 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-brand/30 focus:border-brand">
+                  <option disabled value="">-- Select an account --</option>
+                  <option v-for="ac in accounts" :key="ac.account_id" :value="ac.account_id">
+                    {{ ac.account_name }}
+                  </option>
+                </select>
+                <p v-if="!selectedAccountId" class="mt-1.5 text-xs text-slate-400">Please select an account to continue.</p>
+              </div>
+              <div class="text-sm">
+                <div class="text-xs font-medium text-slate-500 mb-1.5">Account ID</div>
+                <div class="font-mono text-xs text-slate-600 bg-slate-50 rounded-lg px-3 py-2 border border-slate-100 truncate">{{ selectedAccount?.account_id || '—' }}</div>
+              </div>
+            </div>
+            <div class="mt-5 flex items-center gap-3 flex-wrap">
+              <button @click="createEnvelopeTask" :disabled="!canCreateEnvelope || loading"
+                class="px-4 py-2.5 bg-brand text-white text-sm font-semibold rounded-full hover:bg-brand-dark transition-colors disabled:opacity-50 shadow-sm">
+                <span v-if="!loading">
+                  <span class="block">Create Envelope</span>
+                  <span class="block text-xs font-normal opacity-80">with Notary</span>
+                </span>
+                <span v-else>Working…</span>
+              </button>
+              <button @click="createStandardEnvelopeTask" :disabled="!canCreateStandardEnvelope || loading"
+                class="px-4 py-2.5 bg-white text-slate-700 text-sm font-semibold rounded-full hover:bg-slate-50 transition-colors disabled:opacity-50 border border-slate-200">
+                <span v-if="!loading">
+                  <span class="block">Create Envelope</span>
+                  <span class="block text-xs font-normal opacity-70">standard</span>
+                </span>
+                <span v-else>Working…</span>
+              </button>
+              <button @click="createBothEnvelopesTask" :disabled="!(canCreateEnvelope && canCreateStandardEnvelope) || loading"
+                class="px-4 py-2.5 bg-mint text-brand-dark text-sm font-semibold rounded-full hover:brightness-95 transition-all disabled:opacity-50 shadow-sm">
+                <span v-if="!loading">
+                  <span class="block">Create Envelopes</span>
+                  <span class="block text-xs font-normal opacity-80">both</span>
+                </span>
+                <span v-else>Working…</span>
+              </button>
+              <button @click="toggleCombinedPicker" :disabled="!templateConfigured || !selectedAccountId || loading"
+                class="px-4 py-2.5 bg-slate-800 text-white text-sm font-semibold rounded-full hover:bg-slate-700 transition-colors disabled:opacity-50 shadow-sm">
+                <span v-if="!loading">
+                  <span class="block">Combine Documents</span>
+                  <span class="block text-xs font-normal opacity-80">into one RON envelope</span>
+                </span>
+                <span v-else>Working…</span>
+              </button>
+              <button @click="toggleAdhocPicker" :disabled="!templateConfigured || !selectedAccountId || loading"
+                class="px-4 py-2.5 bg-white text-slate-700 text-sm font-semibold rounded-full hover:bg-slate-50 transition-colors disabled:opacity-50 border border-slate-200">
+                <span v-if="!loading">
+                  <span class="block">Ad Hoc Notary Session</span>
+                  <span class="block text-xs font-normal opacity-70">upload &amp; launch for anyone</span>
+                </span>
+                <span v-else>Working…</span>
+              </button>
+              <span v-if="!templateConfigured" class="text-xs text-slate-400">Set <code class="bg-slate-100 px-1 rounded">templateId</code>,
+                <code class="bg-slate-100 px-1 rounded">signerName</code>, and <code class="bg-slate-100 px-1 rounded">signerEmail</code> in <code class="bg-slate-100 px-1 rounded">config.js</code>.</span>
+            </div>
+
+            <div v-if="showCombinedPicker" class="mt-4 border border-slate-200 rounded-xl p-4 bg-slate-50/60">
+              <div class="text-sm font-medium text-slate-700 mb-2">Select documents to include</div>
+              <ul class="space-y-1.5">
+                <li>
+                  <label class="flex items-center gap-2 text-sm text-slate-500 cursor-not-allowed">
+                    <input type="checkbox" checked disabled class="rounded border-slate-300 text-brand">
+                    Notarized Lien Transfer Documents <span class="text-xs text-slate-400">(always included)</span>
+                  </label>
+                </li>
+                <li v-for="t in availableCombinedTemplates" :key="t.templateId">
+                  <label class="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+                    <input type="checkbox" :checked="selectedCombinedTemplateIds.includes(t.templateId)"
+                      @change="toggleCombinedTemplateSelection(t.templateId)"
+                      class="rounded border-slate-300 text-brand focus:ring-brand/30">
+                    {{ t.name }}
+                  </label>
+                </li>
+              </ul>
+              <button @click="createCombinedRonEnvelopeTask" :disabled="!canCreateCombinedEnvelope || loading"
+                class="mt-4 px-4 py-2.5 bg-brand text-white text-sm font-semibold rounded-full hover:bg-brand-dark transition-colors disabled:opacity-50 shadow-sm">
+                {{ loading ? 'Working…' : 'Create Combined Envelope' }}
+              </button>
+            </div>
+
+            <div v-if="showAdhocPicker" class="mt-4 border border-slate-200 rounded-xl p-4 bg-slate-50/60">
+              <div class="text-sm font-medium text-slate-700 mb-2">Upload a one-off document for an ad hoc recipient</div>
+              <p class="text-xs text-slate-500 mb-3">Bring any single document into a RON envelope for someone who isn't the demo signer above, and jump straight into their notary session.</p>
+              <div class="grid sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-medium text-slate-500 mb-1.5">Recipient name</label>
+                  <input type="text" v-model="adhocRecipientName" placeholder="Jane Signer"
+                    class="w-full border border-slate-200 rounded-xl px-3 py-2 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-brand/30 focus:border-brand">
+                </div>
+                <div>
+                  <label class="block text-xs font-medium text-slate-500 mb-1.5">Recipient email</label>
+                  <input type="email" v-model="adhocRecipientEmail" placeholder="jane@example.com"
+                    class="w-full border border-slate-200 rounded-xl px-3 py-2 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-brand/30 focus:border-brand">
+                </div>
+              </div>
+              <div class="mt-3">
+                <label class="block text-xs font-medium text-slate-500 mb-1.5">Document (PDF or Word)</label>
+                <input type="file" accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" @change="handleAdhocFileChange"
+                  class="w-full text-sm text-slate-600 file:mr-3 file:px-3 file:py-1.5 file:rounded-full file:border-0 file:bg-brand/10 file:text-brand file:text-xs file:font-semibold hover:file:bg-brand/20">
+                <p v-if="adhocFile" class="mt-1.5 text-xs text-slate-500">Selected: {{ adhocFile.name }}</p>
+              </div>
+              <button @click="createAdhocRonEnvelopeTask" :disabled="!canCreateAdhocEnvelope || loading"
+                class="mt-4 px-4 py-2.5 bg-brand text-white text-sm font-semibold rounded-full hover:bg-brand-dark transition-colors disabled:opacity-50 shadow-sm">
+                {{ loading ? 'Working…' : 'Create Envelope & Launch Session' }}
+              </button>
+              <p v-if="!canCreateAdhocEnvelope && !loading" class="mt-2 text-xs text-amber-600">Still needed: {{ adhocMissingFields.join(', ') }}.</p>
+            </div>
+
+            <div v-if="loading" class="mt-4 flex items-center gap-3 px-4 py-3 bg-brand/5 border border-brand/20 rounded-xl">
+              <svg class="animate-spin h-5 w-5 text-brand flex-shrink-0" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+              </svg>
+              <span class="text-sm text-brand-dark font-medium">Preparing your documents… this may take a few seconds.</span>
+            </div>
+            <p class="mt-4 text-xs text-slate-400 leading-relaxed">In production, this trigger lives in your CRM and calls the Docusign API directly — there's no employee-facing button in the signer's app.</p>
+          </div>
+
+          <div class="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
+            <div class="flex items-center justify-between gap-4">
+              <div>
+                <h2 class="text-lg font-bold tracking-tight">Employee Console</h2>
+                <p class="text-sm text-slate-500 mt-1">Simulates your CRM initiating document packages via the Docusign API.</p>
+              </div>
+              <span class="text-xs font-medium text-slate-400 flex-shrink-0">Sent packages</span>
+            </div>
+            <div class="mt-5">
+              <div v-if="tasks.length === 0" class="text-sm text-slate-400 py-6 text-center border border-dashed border-slate-200 rounded-xl">
+                No pending tasks yet. Create an envelope to add a task.
+              </div>
+              <ul v-else class="divide-y divide-slate-100">
+                <li v-for="t in tasks" :key="t.id" class="py-3.5 flex items-start justify-between gap-3">
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-2">
+                      <div class="font-medium text-sm">{{ t.title }}</div>
+                      <span class="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full font-medium"
+                        :class="t.status === 'completed' ? 'bg-mint/25 text-brand-dark' : 'bg-amber-50 text-amber-700'">
+                        <span class="w-1.5 h-1.5 rounded-full bg-current"></span>
+                        {{ t.status === 'completed' ? 'Completed' : 'Action Needed' }}
+                      </span>
+                    </div>
+                    <div class="text-xs text-slate-400 mt-0.5 font-mono">
+                      {{ t.id }}
+                    </div>
+                  </div>
+                  <div class="flex items-center gap-3 flex-shrink-0">
+                    <button v-if="t.status === 'completed'" @click="downloadSignedDocument(t)" class="text-brand hover:text-brand-dark text-sm font-medium">Download</button>
+                    <div v-else class="relative inline-block">
+                      <button @click="openTask(t)" @mouseenter="showTaskUrlTooltip(t)" @mouseleave="hideTaskUrlTooltip" class="text-brand hover:text-brand-dark text-sm font-medium">Complete Now</button>
+                      <div v-if="tooltipVisible && tooltipTaskId === t.id" class="absolute right-0 mt-2 w-64 p-2.5 bg-slate-900 text-slate-100 rounded-lg shadow-lg text-xs break-all z-10">
+                        {{ t.url }}
+                      </div>
+                    </div>
+                    <button @click="removeTask(t.id)" class="text-slate-300 hover:text-rose-500 transition-colors" aria-label="Remove task">
+                      <svg class="w-4 h-4" width="16" height="16" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M6.28 5.22a.75.75 0 00-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 101.06 1.06L10 11.06l3.72 3.72a.75.75 0 101.06-1.06L11.06 10l3.72-3.72a.75.75 0 00-1.06-1.06L10 8.94 6.28 5.22z" clip-rule="evenodd"/></svg>
+                    </button>
+                  </div>
+                </li>
+              </ul>
+            </div>
+          </div>
+
+        </section>
+
+        <!-- ============================= -->
+        <!-- Customer Portal (signer view) -->
+        <!-- ============================= -->
+        <section v-else class="space-y-6">
+
+          <div class="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
+            <h2 class="text-lg font-bold tracking-tight">Document Center</h2>
+            <p class="text-sm text-slate-500 mt-1">Hi {{ signerName }}, here's what's needed to complete your refinance.</p>
+          </div>
+
+          <div class="space-y-2.5">
+
+            <!-- Decorative: Copy of Original Title (already uploaded) -->
+            <div class="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+              <button type="button" @click="toggleCard('title')" class="w-full flex items-center justify-between gap-4 px-5 py-4 text-left hover:bg-slate-50/60 transition-colors">
+                <div class="flex items-center gap-3.5 min-w-0">
+                  <svg class="w-6 h-6 text-brand flex-shrink-0" viewBox="0 0 20 20" fill="currentColor">
+                    <path fill-rule="evenodd" d="M16.704 4.153a.75.75 0 01.143 1.052l-8 10.5a.75.75 0 01-1.127.075l-4.5-4.5a.75.75 0 011.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 011.05-.143z" clip-rule="evenodd"/>
+                  </svg>
+                  <div class="min-w-0">
+                    <div class="font-medium text-sm text-slate-900">Copy of Original Title</div>
+                    <span class="inline-flex items-center gap-1 mt-1 text-xs px-2 py-0.5 rounded-full bg-mint/25 text-brand-dark font-medium">
+                      <span class="w-1.5 h-1.5 rounded-full bg-current"></span>Uploaded
+                    </span>
+                  </div>
+                </div>
+                <svg class="w-5 h-5 text-slate-400 flex-shrink-0 transition-transform" :class="{'rotate-180': expandedCards.title}" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M5 7l5 5 5-5"/>
+                </svg>
+              </button>
+              <div v-if="expandedCards.title" class="px-5 pb-5 -mt-1 text-sm text-slate-500 border-t border-slate-100 pt-4">
+                We've received a clear photo of your vehicle's original title. No further action needed here.
+              </div>
+            </div>
+
+            <!-- Decorative: Vehicle Insurance Card -->
+            <div class="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+              <button type="button" @click="toggleCard('insurance')" class="w-full flex items-center justify-between gap-4 px-5 py-4 text-left hover:bg-slate-50/60 transition-colors">
+                <div class="flex items-center gap-3.5 min-w-0">
+                  <svg class="w-6 h-6 text-slate-400 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M7 18a4 4 0 01-.6-7.96A5.5 5.5 0 0117.5 9a4.5 4.5 0 01.5 8.98M12 11v7m0-7l-2.5 2.5M12 11l2.5 2.5"/>
+                  </svg>
+                  <div class="min-w-0">
+                    <div class="font-medium text-sm text-slate-900">Vehicle Insurance Card</div>
+                    <span class="inline-flex items-center gap-1 mt-1 text-xs px-2 py-0.5 rounded-full bg-rose-50 text-rose-600 font-medium">
+                      <span class="w-1.5 h-1.5 rounded-full bg-current"></span>Re-Upload Needed
+                    </span>
+                  </div>
+                </div>
+                <svg class="w-5 h-5 text-slate-400 flex-shrink-0 transition-transform" :class="{'rotate-180': expandedCards.insurance}" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M5 7l5 5 5-5"/>
+                </svg>
+              </button>
+              <div v-if="expandedCards.insurance" class="px-5 pb-5 -mt-1 text-sm text-slate-500 border-t border-slate-100 pt-4">
+                <p>Picture of your Vehicle Insurance Card (clear, showing all four corners, your name, VIN, issue and expiration dates).</p>
+                <p class="mt-2 text-rose-600">Need current insurance card, what was uploaded is recently expired.</p>
+                <p class="mt-2">Thank you,<br>Fontara</p>
+                <button type="button" class="mt-4 inline-flex items-center gap-1.5 px-3.5 py-2 bg-brand text-white text-sm font-semibold rounded-full hover:bg-brand-dark transition-colors">
+                  Replace
+                  <svg class="w-4 h-4" viewBox="0 0 20 20" fill="currentColor"><path d="M10 3a1 1 0 011 1v8.586l2.293-2.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 111.414-1.414L9 12.586V4a1 1 0 011-1z"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <!-- Decorative: Title Scan (already uploaded) -->
+            <div class="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+              <button type="button" @click="toggleCard('titlescan')" class="w-full flex items-center justify-between gap-4 px-5 py-4 text-left hover:bg-slate-50/60 transition-colors">
+                <div class="flex items-center gap-3.5 min-w-0">
+                  <svg class="w-6 h-6 text-brand flex-shrink-0" viewBox="0 0 20 20" fill="currentColor">
+                    <path fill-rule="evenodd" d="M16.704 4.153a.75.75 0 01.143 1.052l-8 10.5a.75.75 0 01-1.127.075l-4.5-4.5a.75.75 0 011.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 011.05-.143z" clip-rule="evenodd"/>
+                  </svg>
+                  <div class="min-w-0">
+                    <div class="font-medium text-sm text-slate-900">Title Scan</div>
+                    <span class="inline-flex items-center gap-1 mt-1 text-xs px-2 py-0.5 rounded-full bg-mint/25 text-brand-dark font-medium">
+                      <span class="w-1.5 h-1.5 rounded-full bg-current"></span>Uploaded
+                    </span>
+                  </div>
+                </div>
+                <svg class="w-5 h-5 text-slate-400 flex-shrink-0 transition-transform" :class="{'rotate-180': expandedCards.titlescan}" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M5 7l5 5 5-5"/>
+                </svg>
+              </button>
+              <div v-if="expandedCards.titlescan" class="px-5 pb-5 -mt-1 text-sm text-slate-500 border-t border-slate-100 pt-4">
+                We've received a scan of your vehicle title, front and back. No further action needed here.
+              </div>
+            </div>
+
+            <!-- Combined RON envelope: single task, redirects straight from
+                 standard signing into the notary session -- shown instead of
+                 the two separate eSign/Notary cards below. -->
+            <template v-if="combinedTask">
+              <div class="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+                <button type="button" @click="toggleCard('combined')" class="w-full flex items-center justify-between gap-4 px-5 py-4 text-left hover:bg-slate-50/60 transition-colors">
+                  <div class="flex items-center gap-3.5 min-w-0">
+                    <svg class="w-6 h-6 flex-shrink-0 text-brand" viewBox="0 0 20 20" fill="currentColor">
+                      <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm.75-11.25a.75.75 0 11-1.5 0 .75.75 0 011.5 0zM9 9a1 1 0 000 2h.01v3H9a1 1 0 100 2h3a1 1 0 100-2h-.99v-4A1 1 0 0010 9H9z" clip-rule="evenodd"/>
+                    </svg>
+                    <div class="min-w-0">
+                      <div class="font-medium text-sm text-slate-900">Sign & Notarize Your Documents</div>
+                      <span class="inline-flex items-center gap-1 mt-1 text-xs px-2 py-0.5 rounded-full font-medium"
+                        :class="combinedTask.status === 'completed' ? 'bg-mint/25 text-brand-dark' : 'bg-brand/10 text-brand'">
+                        <span class="w-1.5 h-1.5 rounded-full bg-current"></span>
+                        {{ combinedTask.status === 'completed' ? 'Completed' : 'Action Needed' }}
+                      </span>
+                    </div>
+                  </div>
+                  <svg class="w-5 h-5 text-slate-400 flex-shrink-0 transition-transform" :class="{'rotate-180': expandedCards.combined}" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M5 7l5 5 5-5"/>
+                  </svg>
+                </button>
+                <div v-if="expandedCards.combined" class="px-5 pb-5 -mt-1 text-sm text-slate-500 border-t border-slate-100 pt-4">
+                  <div v-if="combinedTask.status === 'completed'">
+                    <p class="text-brand-dark font-medium mb-3 flex items-center gap-1.5">
+                      <svg class="w-4 h-4 text-brand" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M16.704 4.153a.75.75 0 01.143 1.052l-8 10.5a.75.75 0 01-1.127.075l-4.5-4.5a.75.75 0 011.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 011.05-.143z" clip-rule="evenodd"/></svg>
+                      Signed and notarized
+                    </p>
+                    <div class="flex flex-wrap items-center gap-3">
+                      <button type="button" @click="downloadSignedDocument(combinedTask)"
+                        class="inline-flex items-center gap-1.5 px-4 py-2.5 bg-brand text-white text-sm font-semibold rounded-full hover:bg-brand-dark transition-colors">
+                        Download Signed Document
+                      </button>
+                      <button type="button" @click="downloadSignedDocumentsSeparately(combinedTask)"
+                        class="inline-flex items-center gap-1.5 px-4 py-2.5 bg-white text-slate-700 text-sm font-semibold rounded-full hover:bg-slate-50 transition-colors border border-slate-200">
+                        Download as Separate Files
+                      </button>
+                    </div>
+                  </div>
+                  <div v-else>
+                    <p class="text-slate-600">You'll sign and notarize all of your refinance and lien transfer documents together in a single live video session with a licensed notary -- have a valid photo ID ready before you start.</p>
+                    <button type="button" @click="openTask(combinedTask)"
+                      class="mt-4 inline-flex items-center gap-1.5 px-4 py-2.5 bg-brand text-white text-sm font-semibold rounded-full hover:bg-brand-dark transition-colors">
+                      Join Notary Session
+                      <svg class="w-4 h-4" viewBox="0 0 20 20" fill="currentColor">
+                        <path fill-rule="evenodd" d="M4.25 5.5a.75.75 0 01.75-.75h6a.75.75 0 010 1.5H6.56l8.72 8.72a.75.75 0 11-1.06 1.06L5.5 7.56v4.44a.75.75 0 01-1.5 0v-6a.747.747 0 01.25-.5z" clip-rule="evenodd"/>
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </template>
+
+            <template v-else>
+            <!-- Functional: Sign Refinance Documents (embedded eSign) -->
+            <div class="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+              <button type="button" @click="toggleCard('esign')" class="w-full flex items-center justify-between gap-4 px-5 py-4 text-left hover:bg-slate-50/60 transition-colors">
+                <div class="flex items-center gap-3.5 min-w-0">
+                  <svg class="w-6 h-6 flex-shrink-0"
+                    :class="!esignTask ? 'text-slate-400' : (esignTask.status === 'completed' ? 'text-brand' : 'text-brand')"
+                    viewBox="0 0 20 20" fill="currentColor">
+                    <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm.75-11.25a.75.75 0 11-1.5 0 .75.75 0 011.5 0zM9 9a1 1 0 000 2h.01v3H9a1 1 0 100 2h3a1 1 0 100-2h-.99v-4A1 1 0 0010 9H9z" clip-rule="evenodd"/>
+                  </svg>
+                  <div class="min-w-0">
+                    <div class="font-medium text-sm text-slate-900">Sign Refinance Documents</div>
+                    <span class="inline-flex items-center gap-1 mt-1 text-xs px-2 py-0.5 rounded-full font-medium"
+                      :class="!esignTask ? 'bg-slate-100 text-slate-600' : (esignTask.status === 'completed' ? 'bg-mint/25 text-brand-dark' : 'bg-brand/10 text-brand')">
+                      <span class="w-1.5 h-1.5 rounded-full bg-current"></span>
+                      {{ !esignTask ? 'Not Yet Available' : (esignTask.status === 'completed' ? 'Completed' : 'Action Needed') }}
+                    </span>
+                  </div>
+                </div>
+                <svg class="w-5 h-5 text-slate-400 flex-shrink-0 transition-transform" :class="{'rotate-180': expandedCards.esign}" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M5 7l5 5 5-5"/>
+                </svg>
+              </button>
+              <div v-if="expandedCards.esign" class="border-t border-slate-100">
+                <div v-if="!esignTask" class="px-5 py-5 text-sm text-slate-500">
+                  Your refinance documents are still being prepared. Check back soon.
+                </div>
+                <div v-else-if="esignTask.status === 'completed'" class="px-5 py-6 text-sm text-slate-600">
+                  <p class="text-brand-dark font-medium mb-3 flex items-center gap-1.5">
+                    <svg class="w-4 h-4 text-brand" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M16.704 4.153a.75.75 0 01.143 1.052l-8 10.5a.75.75 0 01-1.127.075l-4.5-4.5a.75.75 0 011.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 011.05-.143z" clip-rule="evenodd"/></svg>
+                    Signed and completed
+                  </p>
+                  <button type="button" @click="downloadSignedDocument(esignTask)"
+                    class="inline-flex items-center gap-1.5 px-4 py-2.5 bg-brand text-white text-sm font-semibold rounded-full hover:bg-brand-dark transition-colors">
+                    Download Signed Document
+                  </button>
+                </div>
+                <div v-else>
+                  <div v-if="esignLoading" class="px-5 py-10 text-sm text-slate-400 text-center">Loading your signing session…</div>
+                  <iframe v-else-if="esignIframeUrl" :src="esignIframeUrl" class="w-full border-0" style="height: 720px;" title="Sign Refinance Documents"></iframe>
+                  <div v-else class="px-5 py-5 text-sm text-rose-600">Couldn't load the signing session. Try closing and re-opening this section.</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Sequencing gate: everything below unlocks once eSign is completed -->
+            <template v-if="!esignCompleted">
+              <div class="bg-slate-50 border border-dashed border-slate-200 rounded-2xl overflow-hidden opacity-70">
+                <div class="w-full flex items-center gap-4 px-5 py-4">
+                  <div class="flex items-center gap-3.5 min-w-0">
+                    <svg class="w-6 h-6 text-slate-400 flex-shrink-0" viewBox="0 0 20 20" fill="currentColor">
+                      <path fill-rule="evenodd" d="M10 1a4.5 4.5 0 00-4.5 4.5V8H5a2 2 0 00-2 2v6a2 2 0 002 2h10a2 2 0 002-2v-6a2 2 0 00-2-2h-.5V5.5A4.5 4.5 0 0010 1zm3 7V5.5a3 3 0 10-6 0V8h6z" clip-rule="evenodd"/>
+                    </svg>
+                    <div class="min-w-0">
+                      <div class="font-medium text-sm text-slate-500">Complete your State Lien Transfer Documents</div>
+                      <span class="inline-flex items-center gap-1 mt-1 text-xs px-2 py-0.5 rounded-full bg-slate-200 text-slate-500 font-medium">
+                        <span class="w-1.5 h-1.5 rounded-full bg-current"></span>Locked
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <div class="px-5 pb-4 -mt-1 text-xs text-slate-400">Unlocks after "Sign Refinance Documents" is completed.</div>
+              </div>
+            </template>
+
+            <template v-else>
+              <!-- Functional: Complete your State Lien Transfer Documents (Notary) -->
+              <div class="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+                <button type="button" @click="toggleCard('notary')" class="w-full flex items-center justify-between gap-4 px-5 py-4 text-left hover:bg-slate-50/60 transition-colors">
+                  <div class="flex items-center gap-3.5 min-w-0">
+                    <svg class="w-6 h-6 flex-shrink-0"
+                      :class="!notaryTask ? 'text-slate-400' : (notaryTask.status === 'completed' ? 'text-brand' : 'text-brand')"
+                      viewBox="0 0 20 20" fill="currentColor">
+                      <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm.75-11.25a.75.75 0 11-1.5 0 .75.75 0 011.5 0zM9 9a1 1 0 000 2h.01v3H9a1 1 0 100 2h3a1 1 0 100-2h-.99v-4A1 1 0 0010 9H9z" clip-rule="evenodd"/>
+                    </svg>
+                    <div class="min-w-0">
+                      <div class="font-medium text-sm text-slate-900">Complete your State Lien Transfer Documents</div>
+                      <span class="inline-flex items-center gap-1 mt-1 text-xs px-2 py-0.5 rounded-full font-medium"
+                        :class="!notaryTask ? 'bg-slate-100 text-slate-600' : (notaryTask.status === 'completed' ? 'bg-mint/25 text-brand-dark' : 'bg-brand/10 text-brand')">
+                        <span class="w-1.5 h-1.5 rounded-full bg-current"></span>
+                        {{ !notaryTask ? 'Not Yet Available' : (notaryTask.status === 'completed' ? 'Completed' : 'Action Needed') }}
+                      </span>
+                    </div>
+                  </div>
+                  <svg class="w-5 h-5 text-slate-400 flex-shrink-0 transition-transform" :class="{'rotate-180': expandedCards.notary}" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M5 7l5 5 5-5"/>
+                  </svg>
+                </button>
+                <div v-if="expandedCards.notary" class="px-5 pb-5 -mt-1 text-sm text-slate-500 border-t border-slate-100 pt-4">
+                  <div v-if="!notaryTask">Your lien transfer documents are still being prepared. Check back soon.</div>
+                  <div v-else-if="notaryTask.status === 'completed'">
+                    <p class="text-brand-dark font-medium mb-3 flex items-center gap-1.5">
+                      <svg class="w-4 h-4 text-brand" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M16.704 4.153a.75.75 0 01.143 1.052l-8 10.5a.75.75 0 01-1.127.075l-4.5-4.5a.75.75 0 011.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 011.05-.143z" clip-rule="evenodd"/></svg>
+                      Notarized and completed
+                    </p>
+                    <button type="button" @click="downloadSignedDocument(notaryTask)"
+                      class="inline-flex items-center gap-1.5 px-4 py-2.5 bg-brand text-white text-sm font-semibold rounded-full hover:bg-brand-dark transition-colors">
+                      Download Signed Document
+                    </button>
+                  </div>
+                  <div v-else>
+                    <p class="text-slate-600">You'll complete a live video notarization session with a licensed notary. Have a valid photo ID ready before joining.</p>
+                    <button type="button" @click="openTask(notaryTask)"
+                      class="mt-4 inline-flex items-center gap-1.5 px-4 py-2.5 bg-brand text-white text-sm font-semibold rounded-full hover:bg-brand-dark transition-colors">
+                      Join Notary Session
+                      <svg class="w-4 h-4" viewBox="0 0 20 20" fill="currentColor">
+                        <path fill-rule="evenodd" d="M4.25 5.5a.75.75 0 01.75-.75h6a.75.75 0 010 1.5H6.56l8.72 8.72a.75.75 0 11-1.06 1.06L5.5 7.56v4.44a.75.75 0 01-1.5 0v-6a.747.747 0 01.25-.5z" clip-rule="evenodd"/>
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Decorative: unlocked once eSign is completed -->
+              <div class="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+                <button type="button" @click="toggleCard('registration')" class="w-full flex items-center justify-between gap-4 px-5 py-4 text-left hover:bg-slate-50/60 transition-colors">
+                  <div class="flex items-center gap-3.5 min-w-0">
+                    <svg class="w-6 h-6 text-slate-400 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M7 18a4 4 0 01-.6-7.96A5.5 5.5 0 0117.5 9a4.5 4.5 0 01.5 8.98M12 11v7m0-7l-2.5 2.5M12 11l2.5 2.5"/>
+                    </svg>
+                    <div class="min-w-0">
+                      <div class="font-medium text-sm text-slate-900">Confirm Vehicle Registration Update</div>
+                      <span class="inline-flex items-center gap-1 mt-1 text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-medium">
+                        <span class="w-1.5 h-1.5 rounded-full bg-current"></span>Upload Needed
+                      </span>
+                    </div>
+                  </div>
+                  <svg class="w-5 h-5 text-slate-400 flex-shrink-0 transition-transform" :class="{'rotate-180': expandedCards.registration}" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M5 7l5 5 5-5"/>
+                  </svg>
+                </button>
+                <div v-if="expandedCards.registration" class="px-5 pb-5 -mt-1 text-sm text-slate-500 border-t border-slate-100 pt-4">
+                  Once your lender processes the payoff, your state will mail an updated registration. Upload it here when it arrives so we can close out your file.
+                </div>
+              </div>
+            </template>
+            </template>
+
+          </div>
+
+          <!-- Decorative: Uploaded Documents -->
+          <div class="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
+            <h3 class="text-sm font-semibold text-slate-900 mb-4">Uploaded Documents</h3>
+            <div class="flex items-center gap-3.5">
+              <div class="w-9 h-9 rounded-lg bg-mint/25 flex items-center justify-center flex-shrink-0">
+                <svg class="w-5 h-5 text-brand-dark" viewBox="0 0 20 20" fill="currentColor">
+                  <path d="M4 2a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7.414A2 2 0 0015.414 6L12 2.586A2 2 0 0010.586 2H4z"/>
+                </svg>
+              </div>
+              <div>
+                <div class="font-medium text-sm text-slate-900">Social Security Card</div>
+                <div class="text-xs text-slate-400">May 15th, 2025, 04:42 PM MDT</div>
+              </div>
+            </div>
+          </div>
+
+        </section>
+
+      </div>
+    </main>
+
+    <footer class="max-w-4xl mx-auto w-full px-4 sm:px-6 py-8 text-center text-xs text-slate-400">
+      For internal demo use only.
+    </footer>
+  </div>
+
+  <!-- App config and logic (cache-busted) -->
+  <script src="./config.js?v=20260709T120000"></script>
+  <script src="./app.js?v=20260709T120000"></script>
+</body>
+
+</html>
